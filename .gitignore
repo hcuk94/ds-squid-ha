@@ -1,0 +1,2 @@
+# Host-specific Squid destination allow-list; keep configuration local.
+/policy/allowed.squid

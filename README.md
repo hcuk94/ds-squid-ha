@@ -7,11 +7,13 @@ HAProxy listens on TCP 3128 and balances connections across two Squid containers
 1. Copy `.env.example` to `.env` and set `PROXY_BIND_IP` to the host address that clients should use. 
 2. Set `ALLOWED_CLIENT_NETWORKS` to the client CIDRs allowed to use the proxy. HAProxy enforces this because it is the container that sees incoming client connections.
 3. Set the Squid hostname and destination ports in `.env`.
-4. Add your current Squid `dstdomain` allow-list entries to `policy/allowed.squid`. It is intentionally empty, which denies all destinations.
+4. Create the host-local allow-list from the example: `cp -n policy/allowed.squid.example policy/allowed.squid`. Edit `policy/allowed.squid` with your Squid `dstdomain` entries. It is intentionally empty, which denies all destinations. (`cp -n` leaves an existing allow-list untouched.)
 5. Restrict inbound TCP 3128 to trusted client networks
 6. Start the stack with `docker compose up -d --build`.
 
 Squid's `squid.conf` is generated at container start from the template and `.env`. `policy/allowed.squid` is mounted as a shared read-only directory in both containers. Squid does not automatically reread ACL contents just because the file changes.
+
+`policy/allowed.squid` is ignored by Git so host-specific entries survive future pulls. The tracked `policy/allowed.squid.example` is a starter template; copy it only when creating a new host allow-list.
 
 ## Allow-list updates
 
@@ -22,5 +24,6 @@ HAProxy health checks are TCP checks: they verify that Squid accepts connections
 ## Files to customize
 
 - `.env`: proxy bind address, client networks, Squid hostname, allowed destination ports.
-- `policy/allowed.squid`: destination domain allow-list.
+- `policy/allowed.squid.example`: starter template. Copy this to the ignored, host-local `policy/allowed.squid` when setting up a new host.
+- `policy/allowed.squid`: host-local destination domain allow-list; not tracked by Git.
 - `compose.yaml`: service wiring and health-check intervals, only if you want to change the topology.

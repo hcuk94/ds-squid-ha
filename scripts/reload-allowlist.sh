@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run after updating policy/allowed.squid. The two Squid containers share the
+# Run after updating the host-local policy/allowed.squid. The two Squid containers share the
 # file; reconfigure them one at a time so the other remains available.
 for service in squid-a squid-b; do
   echo "Reconfiguring ${service}"
