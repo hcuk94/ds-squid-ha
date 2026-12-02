@@ -1,0 +1,54 @@
+name: squid-ha
+
+services:
+  haproxy:
+    build: ./haproxy
+    restart: unless-stopped
+    ports:
+      - "${PROXY_BIND_IP:?Set PROXY_BIND_IP in .env}:3128:3128"
+    env_file: .env
+    depends_on:
+      squid-a:
+        condition: service_started
+      squid-b:
+        condition: service_started
+    networks:
+      - proxy-backend
+
+  squid-a:
+    build: ./squid
+    restart: unless-stopped
+    env_file: .env
+    expose:
+      - "3128"
+    volumes:
+      - ./policy:/etc/squid/policy:ro
+    networks:
+      - proxy-backend
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/3128'"]
+      interval: 2s
+      timeout: 2s
+      retries: 2
+      start_period: 10s
+
+  squid-b:
+    build: ./squid
+    restart: unless-stopped
+    env_file: .env
+    expose:
+      - "3128"
+    volumes:
+      - ./policy:/etc/squid/policy:ro
+    networks:
+      - proxy-backend
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/3128'"]
+      interval: 2s
+      timeout: 2s
+      retries: 2
+      start_period: 10s
+
+networks:
+  proxy-backend:
+    driver: bridge

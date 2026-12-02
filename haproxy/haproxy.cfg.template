@@ -1,0 +1,32 @@
+global
+    log stdout format raw local0
+    maxconn 4096
+
+defaults
+    log global
+    mode tcp
+    option tcplog
+    retries 2
+    option redispatch
+    timeout connect 5s
+    timeout client  1h
+    timeout server  1h
+
+frontend squid_frontend
+    bind :3128
+    acl trusted_clients src ${ALLOWED_CLIENT_NETWORKS}
+    tcp-request connection reject unless trusted_clients
+    default_backend squid_pool
+
+backend squid_pool
+    balance roundrobin
+    option tcp-check
+    server squid-a squid-a:3128 check inter 1s fall 1 rise 2 resolvers docker init-addr libc,none
+    server squid-b squid-b:3128 check inter 1s fall 1 rise 2 resolvers docker init-addr libc,none
+
+resolvers docker
+    nameserver dockerdns 127.0.0.11:53
+    resolve_retries 3
+    timeout resolve 1s
+    timeout retry 1s
+    hold valid 10s

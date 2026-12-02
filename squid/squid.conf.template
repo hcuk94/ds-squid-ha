@@ -1,0 +1,12 @@
+http_port 3128
+acl allowed_destinations dstdomain "/etc/squid/policy/allowed.squid"
+acl Safe_ports port ${ALLOWED_PORTS}
+acl SSL_ports port ${SSL_PORTS}
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+http_access allow allowed_destinations
+http_access deny all
+visible_hostname ${SQUID_HOSTNAME}
+access_log stdio:/dev/stdout
+cache_log /dev/stderr
+coredump_dir /var/spool/squid

@@ -1,0 +1,7 @@
+# One Squid dstdomain pattern per line. Examples (remove # to enable):
+# .ubuntu.com
+# security.ubuntu.com
+# archive.ubuntu.com
+# packages.example.net
+#
+# Empty means deny all destinations until this file is populated.
