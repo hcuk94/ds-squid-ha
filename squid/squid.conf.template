@@ -7,6 +7,7 @@ http_access deny CONNECT !SSL_ports
 http_access allow allowed_destinations
 http_access deny all
 visible_hostname ${SQUID_HOSTNAME}
-access_log stdio:/tmp/squid-stdout
+acl healthcheck src 127.0.0.1/32
+access_log stdio:/tmp/squid-stdout !healthcheck
 cache_log stdio:/tmp/squid-stderr
 coredump_dir /var/spool/squid
