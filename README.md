@@ -4,11 +4,11 @@ HAProxy listens on TCP 3128 and balances connections across two Squid containers
 
 ## Configure
 
-1. Copy `.env.example` to `.env` and set `PROXY_BIND_IP` to the OVH host address that OCI clients should use. Use the private/VPN-facing address where possible.
+1. Copy `.env.example` to `.env` and set `PROXY_BIND_IP` to the host address that clients should use. 
 2. Set `ALLOWED_CLIENT_NETWORKS` to the client CIDRs allowed to use the proxy. HAProxy enforces this because it is the container that sees incoming client connections.
 3. Set the Squid hostname and destination ports in `.env`.
 4. Add your current Squid `dstdomain` allow-list entries to `policy/allowed.squid`. It is intentionally empty, which denies all destinations.
-5. Restrict inbound TCP 3128 to those trusted client networks with the OVH host firewall as well.
+5. Restrict inbound TCP 3128 to trusted client networks
 6. Start the stack with `docker compose up -d --build`.
 
 Squid's `squid.conf` is generated at container start from the template and `.env`. `policy/allowed.squid` is mounted as a shared read-only directory in both containers. Squid does not automatically reread ACL contents just because the file changes.
