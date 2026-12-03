@@ -77,7 +77,7 @@ set_backend_state() {
     echo "Could not set HAProxy state for ${service} to ${state}." >&2
     return 1
   fi
-  if [[ "$response" != "done" ]]; then
+  if [[ -n "$response" && "$response" != "done" ]]; then
     echo "HAProxy did not accept state ${state} for ${service}: ${response}" >&2
     return 1
   fi
