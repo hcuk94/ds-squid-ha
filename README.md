@@ -4,25 +4,29 @@ HAProxy listens on TCP 3128 and balances connections across two Squid containers
 
 ## Configure
 
-1. Copy `.env.example` to `.env` and set `PROXY_BIND_IP` to the OVH host address that OCI clients should use. Use the private/VPN-facing address where possible.
-2. Set `ALLOWED_CLIENT_NETWORKS` to the client CIDRs allowed to use the proxy. HAProxy enforces this because it is the container that sees incoming client connections.
-3. Set the Squid hostname and destination ports in `.env`.
-4. Add your current Squid `dstdomain` allow-list entries to `policy/allowed.squid`. It is intentionally empty, which denies all destinations.
+1. Copy .env.example to .env and set PROXY_BIND_IP to the OVH host address that OCI clients should use. Use the private/VPN-facing address where possible.
+2. Set ALLOWED_CLIENT_NETWORKS to the client CIDRs allowed to use the proxy. HAProxy enforces this because it is the container that sees incoming client connections.
+3. Set the Squid hostname and destination ports in .env.
+4. Add your current Squid dstdomain allow-list entries to policy/allowed.squid. It is intentionally empty, which denies all destinations.
 5. Restrict inbound TCP 3128 to those trusted client networks with the OVH host firewall as well.
-6. Start the stack with `docker compose up -d --build`.
+6. Start the stack with docker compose up -d --build.
 
-Squid's `squid.conf` is generated at container start from the template and `.env`. `policy/allowed.squid` is mounted as a shared read-only directory in both containers. Squid does not automatically reread ACL contents just because the file changes.
+Squid snapshots policy/allowed.squid at startup into /run/squid/allowed.squid and records its SHA-256 digest in /run/squid/loaded-allowlist.sha256. This is the exact policy file loaded by that Squid process; both locations are inside the container and are not bind-mounted.
 
-## Allow-list updates
+## Automatic allow-list updates
 
-Update `policy/allowed.squid`, then run `./scripts/reload-allowlist.sh`. The default mode uses HAProxy's runtime socket to drain one backend at a time. A drained Squid receives no new connections, while its existing connections stay open. The script waits for them to close before recreating that container, waits for it to become healthy, then drains and recreates the other one. If one replica has no connections, it is restarted first. This preserves existing CONNECT sessions, but the script can wait indefinitely for long-lived sessions such as Guacamole to close. Pressing Ctrl-C restores the current backend to load balancing; run with `--aggressive` to use the old behavior and recreate both replicas without waiting for active connections.
+The allowlist-monitor service compares the current policy file with each running Squid container's loaded digest. When it detects a change, it drains one stale backend from new HAProxy assignments, waits for its existing connections to close, restarts it, and waits for it to become healthy before returning it to service. It then handles the other Squid. If one stale replica has fewer connections, including zero, it is handled first. The interval is controlled by ALLOWLIST_MONITOR_INTERVAL_SECONDS in .env and defaults to 5 seconds.
 
-The runtime socket is enabled in the HAProxy image and is available only inside the container. After pulling this change, rebuild and recreate HAProxy once with `docker compose up -d --build haproxy` before using the default script mode. This initial HAProxy container replacement will interrupt existing proxy sessions; later allow-list updates do not restart HAProxy.
+Existing CONNECT sessions remain open while their backend is drained. The monitor may wait indefinitely for long-lived sessions such as Guacamole. The monitor container has access to /var/run/docker.sock so it can restart the Squid containers; access to this socket grants control over the host Docker daemon, so keep the monitor and Compose project within the trusted host environment.
 
-HAProxy health checks are TCP checks: they verify that Squid accepts connections. They do not verify that a particular destination is allowed by the ACL. For changes that revoke access, there can be a short policy window while one Squid still has the previous ACL loaded. Existing sessions on a drained backend continue until they close, so revoked policy changes are not immediate. If immediate revocation is required, use `--aggressive` or terminate those sessions separately.
+The first deployment of this monitor requires rebuilding the Squid and HAProxy images with docker compose up -d --build. Replacing those containers can interrupt existing proxy sessions. Once deployed, allow-list edits are applied automatically without restarting HAProxy.
+
+The manual scripts/reload-allowlist.sh remains available for controlled maintenance. Stop allowlist-monitor before running that script to prevent two controllers from operating on the Squid backends at the same time. Its --aggressive option recreates replicas without waiting for active connections.
+
+HAProxy health checks are TCP checks: they verify that Squid accepts connections. They do not verify that a particular destination is allowed by the ACL. For changes that revoke access, a policy window exists until both replicas have loaded the new file, and existing sessions on a drained backend continue until they close. Use the aggressive script mode or terminate those sessions separately if immediate revocation is required.
 
 ## Files to customize
 
-- `.env`: proxy bind address, client networks, Squid hostname, allowed destination ports.
-- `policy/allowed.squid`: destination domain allow-list.
-- `compose.yaml`: service wiring and health-check intervals, only if you want to change the topology.
+- .env: proxy bind address, client networks, Squid hostname, allowed destination ports, and monitor polling interval.
+- policy/allowed.squid: destination domain allow-list.
+- compose.yaml: service wiring and health-check intervals, only if you want to change the topology.

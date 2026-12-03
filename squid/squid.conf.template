@@ -1,5 +1,5 @@
 http_port 3128
-acl allowed_destinations dstdomain "/etc/squid/policy/allowed.squid"
+acl allowed_destinations dstdomain "/run/squid/allowed.squid"
 acl Safe_ports port ${ALLOWED_PORTS}
 acl SSL_ports port ${SSL_PORTS}
 http_access deny !Safe_ports
