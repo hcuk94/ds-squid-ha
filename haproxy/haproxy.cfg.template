@@ -1,6 +1,7 @@
 global
     log stdout format raw local0
     maxconn 4096
+    stats socket /tmp/haproxy-admin.sock mode 600 level admin
 
 defaults
     log global
