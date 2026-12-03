@@ -5,7 +5,7 @@ services:
     build: ./haproxy
     restart: unless-stopped
     ports:
-      - "${PROXY_BIND_IP:?Set PROXY_BIND_IP in .env}:3128:3128"
+      - "\${PROXY_BIND_IP:?Set PROXY_BIND_IP in .env}:3128:3128"
     env_file: .env
     depends_on:
       squid-a:
@@ -48,6 +48,24 @@ services:
       timeout: 2s
       retries: 2
       start_period: 10s
+
+  allowlist-monitor:
+    build: ./monitor
+    restart: unless-stopped
+    environment:
+      ALLOWLIST_MONITOR_INTERVAL_SECONDS: \${ALLOWLIST_MONITOR_INTERVAL_SECONDS:-5}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./policy:/etc/squid/policy:ro
+    depends_on:
+      haproxy:
+        condition: service_started
+      squid-a:
+        condition: service_started
+      squid-b:
+        condition: service_started
+    networks:
+      - proxy-backend
 
 networks:
   proxy-backend:
