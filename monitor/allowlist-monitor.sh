@@ -86,7 +86,7 @@ set_backend_state() {
   local state=$2
   local response
   response="$(haproxy_cli "set server squid_pool/${service} state ${state}")" || return 1
-  if [[ "${response}" != done ]]; then
+  if [[ -n "${response}" && "${response}" != done ]]; then
     echo "HAProxy rejected state ${state} for ${service}: ${response}" >&2
     return 1
   fi
