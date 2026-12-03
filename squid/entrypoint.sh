@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
-: "\${SQUID_HOSTNAME:?Set SQUID_HOSTNAME in .env}"
-: "\${ALLOWED_PORTS:?Set ALLOWED_PORTS in .env}"
-: "\${SSL_PORTS:?Set SSL_PORTS in .env}"
+: "${SQUID_HOSTNAME:?Set SQUID_HOSTNAME in .env}"
+: "${ALLOWED_PORTS:?Set ALLOWED_PORTS in .env}"
+: "${SSL_PORTS:?Set SSL_PORTS in .env}"
 
 # Snapshot the allow-list that this Squid process will load. The monitor compares
 # the current policy file with this per-container snapshot.
@@ -20,6 +20,6 @@ mkfifo -m 0600 /tmp/squid-stdout /tmp/squid-stderr
 chown proxy:proxy /tmp/squid-stdout /tmp/squid-stderr
 cat /tmp/squid-stdout >&1 &
 cat /tmp/squid-stderr >&2 &
-envsubst '\${SQUID_HOSTNAME} \${ALLOWED_PORTS} \${SSL_PORTS}' \
+envsubst '${SQUID_HOSTNAME} ${ALLOWED_PORTS} ${SSL_PORTS}' \
   < /etc/squid/squid.conf.template > /etc/squid/squid.conf
 exec squid -N -f /etc/squid/squid.conf

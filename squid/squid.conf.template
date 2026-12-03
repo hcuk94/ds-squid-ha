@@ -1,12 +1,12 @@
 http_port 3128
 acl allowed_destinations dstdomain "/run/squid/allowed.squid"
-acl Safe_ports port \${ALLOWED_PORTS}
-acl SSL_ports port \${SSL_PORTS}
+acl Safe_ports port ${ALLOWED_PORTS}
+acl SSL_ports port ${SSL_PORTS}
 http_access deny !Safe_ports
 http_access deny CONNECT !SSL_ports
 http_access allow allowed_destinations
 http_access deny all
-visible_hostname \${SQUID_HOSTNAME}
+visible_hostname ${SQUID_HOSTNAME}
 acl healthcheck src 127.0.0.1/32
 access_log stdio:/tmp/squid-stdout !healthcheck
 cache_log stdio:/tmp/squid-stderr
