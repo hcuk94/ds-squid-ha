@@ -15,9 +15,11 @@ Squid's `squid.conf` is generated at container start from the template and `.env
 
 ## Allow-list updates
 
-Update `policy/allowed.squid`, then run `./scripts/reload-allowlist.sh`. It recreates each Squid container in turn and waits for its listener health check before moving to the next. This loads the shared list at startup without asking a second Squid process to signal PID 1. The other replica remains available while one is restarting. This script is suitable to call from a Jenkins deployment stage later.
+Update `policy/allowed.squid`, then run `./scripts/reload-allowlist.sh`. The default mode uses HAProxy's runtime socket to drain one backend at a time. A drained Squid receives no new connections, while its existing connections stay open. The script waits for them to close before recreating that container, waits for it to become healthy, then drains and recreates the other one. If one replica has no connections, it is restarted first. This preserves existing CONNECT sessions, but the script can wait indefinitely for long-lived sessions such as Guacamole to close. Pressing Ctrl-C restores the current backend to load balancing; run with `--aggressive` to use the old behavior and recreate both replicas without waiting for active connections.
 
-HAProxy health checks are TCP checks: they verify that Squid accepts connections. They do not verify that a particular destination is allowed by the ACL. For changes that revoke access, there can be a short policy window while one Squid still has the previous ACL loaded. Existing TCP/HTTPS CONNECT sessions to the container being recreated will be interrupted; a load balancer cannot migrate an established TCP session. If immediate revocation is required, drain or terminate those sessions as a separate policy action.
+The runtime socket is enabled in the HAProxy image and is available only inside the container. After pulling this change, rebuild and recreate HAProxy once with `docker compose up -d --build haproxy` before using the default script mode. This initial HAProxy container replacement will interrupt existing proxy sessions; later allow-list updates do not restart HAProxy.
+
+HAProxy health checks are TCP checks: they verify that Squid accepts connections. They do not verify that a particular destination is allowed by the ACL. For changes that revoke access, there can be a short policy window while one Squid still has the previous ACL loaded. Existing sessions on a drained backend continue until they close, so revoked policy changes are not immediate. If immediate revocation is required, use `--aggressive` or terminate those sessions separately.
 
 ## Files to customize
 
