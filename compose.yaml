@@ -7,64 +7,33 @@ services:
     ports:
       - "${PROXY_BIND_IP:?Set PROXY_BIND_IP in .env}:3128:3128"
     env_file: .env
-    depends_on:
-      squid-a:
-        condition: service_started
-      squid-b:
-        condition: service_started
     networks:
       - proxy-backend
 
-  squid-a:
+  # Build this image explicitly; the allow-list monitor starts one container
+  # per Squid generation with a policy snapshot and HAProxy server slot.
+  squid-image:
+    image: squid-ha-squid:local
     build: ./squid
-    restart: unless-stopped
-    stop_grace_period: 45s
-    env_file: .env
-    expose:
-      - "3128"
-    volumes:
-      - ./policy:/etc/squid/policy:ro
-    networks:
-      - proxy-backend
-    healthcheck:
-      test: ["CMD-SHELL", "curl --silent --show-error --max-time 2 --output /dev/null --write-out '%{http_code}' --proxy http://127.0.0.1:3128 http://127.0.0.1/ | grep -Eq '^[1-5][0-9]{2}$'"]
-      interval: 2s
-      timeout: 2s
-      retries: 2
-      start_period: 10s
-
-  squid-b:
-    build: ./squid
-    restart: unless-stopped
-    stop_grace_period: 45s
-    env_file: .env
-    expose:
-      - "3128"
-    volumes:
-      - ./policy:/etc/squid/policy:ro
-    networks:
-      - proxy-backend
-    healthcheck:
-      test: ["CMD-SHELL", "curl --silent --show-error --max-time 2 --output /dev/null --write-out '%{http_code}' --proxy http://127.0.0.1:3128 http://127.0.0.1/ | grep -Eq '^[1-5][0-9]{2}$'"]
-      interval: 2s
-      timeout: 2s
-      retries: 2
-      start_period: 10s
+    profiles:
+      - build-only
+    entrypoint: ["/bin/true"]
 
   allowlist-monitor:
     build: ./monitor
     restart: unless-stopped
     environment:
       ALLOWLIST_MONITOR_INTERVAL_SECONDS: ${ALLOWLIST_MONITOR_INTERVAL_SECONDS:-5}
+      SQUID_HOSTNAME: ${SQUID_HOSTNAME:?Set SQUID_HOSTNAME in .env}
+      ALLOWED_PORTS: ${ALLOWED_PORTS:?Set ALLOWED_PORTS in .env}
+      SSL_PORTS: ${SSL_PORTS:?Set SSL_PORTS in .env}
+      SQUID_IMAGE: squid-ha-squid:local
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./policy:/etc/squid/policy:ro
+      - allowlist-monitor-state:/var/lib/squid-ha
     depends_on:
       haproxy:
-        condition: service_started
-      squid-a:
-        condition: service_started
-      squid-b:
         condition: service_started
     networks:
       - proxy-backend
@@ -72,3 +41,6 @@ services:
 networks:
   proxy-backend:
     driver: bridge
+
+volumes:
+  allowlist-monitor-state:
