@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -243,8 +244,14 @@ def server_command(haproxy_container, slot, args):
 
 def require_runtime_success(response):
     value = response.strip()
-    if value and value.lower() != "done":
-        raise RuntimeError(f"HAProxy rejected runtime command: {value}")
+    if not value or value.lower() in {"done", "nothing changed"}:
+        return
+    if re.fullmatch(
+        r"IP changed from '.+' to '.+' by 'stats socket command'",
+        value,
+    ):
+        return
+    raise RuntimeError(f"HAProxy rejected runtime command: {value}")
 
 
 def set_server_state(haproxy_container, slot, state):
