@@ -441,6 +441,10 @@ def start_squid(network, policy_source, generation, digest):
         "-e", f"SSL_PORTS={os.environ['SSL_PORTS']}",
         SQUID_IMAGE,
     ]
+    dns_servers = os.getenv("SQUID_DNS_SERVERS", "").split()
+    for dns_server in dns_servers:
+        args.extend(["--dns", dns_server])
+
     result = docker(*args, timeout=60)
     container_id = result.stdout.strip()
     if not container_id:
