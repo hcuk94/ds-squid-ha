@@ -17,6 +17,7 @@ services:
     build: ./squid
     profiles:
       - build-only
+    entrypoint: ["/bin/true"]
 
   allowlist-monitor:
     build: ./monitor
