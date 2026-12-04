@@ -14,24 +14,22 @@ This remains a single-VM design and does not protect against host failure.
 4. Add your current Squid dstdomain allow-list entries to policy/allowed.squid. It is intentionally empty, which denies all destinations.
 5. Restrict inbound TCP 3128 to those trusted client networks with the host firewall as well.
 
-Build the Squid image once, then start the stack:
+Start the stack:
 
 ```bash
-docker compose --profile build-only build squid-image
 docker compose up -d --build haproxy allowlist-monitor
 ```
 
-The squid-image Compose service is build-only and is not started as a container. The monitor starts generation containers from the resulting squid-ha-squid:local image.
+On startup, the allow-list monitor builds the Squid image from `./squid` before it starts a generation. The monitor has read-only access to that build context and uses the host Docker socket to build and launch Squid containers.
 
 ## Migrating from the fixed squid-a/squid-b setup
 
 The HAProxy configuration changes from two fixed servers to ten runtime server slots. Recreating HAProxy for this migration will interrupt existing proxy sessions once. Schedule that first deployment accordingly.
 
-Build the image and update HAProxy and the monitor:
+Rebuild the monitor and HAProxy and let the monitor build the Squid image:
 
 ```bash
 docker compose stop allowlist-monitor
-docker compose --profile build-only build squid-image
 docker compose up -d --build haproxy allowlist-monitor
 ```
 
