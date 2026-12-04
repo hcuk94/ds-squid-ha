@@ -653,8 +653,16 @@ def clear_aggressive_request():
         pass
 
 
+def prune_slots(metas, state, haproxy_container):
+    existing_ids = {item["Id"] for item in metas}
+    for container_id in list(state["slots"]):
+        if container_id not in existing_ids:
+            release_slot(container_id, state, haproxy_container)
+
+
 def rehydrate(haproxy_container, state, metas, network):
     # Reapply addresses and service states after monitor or HAProxy restarts.
+    prune_slots(metas, state, haproxy_container)
     rows = server_stats(haproxy_container)
     active_ids = {item["Id"] for item in active_pair(metas, state)}
     for meta in metas:
@@ -704,6 +712,7 @@ def main():
             haproxy_container = haproxy_id()
             uptime = haproxy_uptime(haproxy_container)
             metas = containers()
+            prune_slots(metas, state, haproxy_container)
             digest = policy_hash()
             discover_active_group(metas, digest, state)
 
