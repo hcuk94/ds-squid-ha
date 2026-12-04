@@ -697,6 +697,14 @@ def rehydrate(haproxy_container, state, metas, network):
     save_state(state)
 
 
+def build_squid_image():
+    context = Path("/opt/squid-build-context")
+    if not (context / "Dockerfile").is_file():
+        raise RuntimeError(f"Squid image build context is missing: {context}")
+    log(f"Building Squid image {SQUID_IMAGE} from {context}")
+    docker("build", "--tag", SQUID_IMAGE, str(context), timeout=600)
+
+
 def main():
     if POLL_INTERVAL < 1:
         raise RuntimeError("ALLOWLIST_MONITOR_INTERVAL_SECONDS must be positive")
@@ -713,9 +721,14 @@ def main():
         f"Monitoring {POLICY_FILE} every {POLL_INTERVAL}s; "
         f"maximum {MAX_CONTAINERS} Squid containers"
     )
+    image_ready = False
 
     while True:
         try:
+            if not image_ready:
+                build_squid_image()
+                image_ready = True
+                log(f"Squid image {SQUID_IMAGE} is ready")
             haproxy_container = haproxy_id()
             uptime = haproxy_uptime(haproxy_container)
             metas = containers()
