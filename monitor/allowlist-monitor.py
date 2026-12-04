@@ -290,6 +290,12 @@ def server_stats(haproxy_container):
     return rows
 
 
+def server_check_passed(row):
+    # Candidate servers are deliberately administratively drained, so HAProxy's
+    # overall status is DRAIN even when their TCP health check has passed.
+    return bool(row) and row.get("check_status", "").upper() == "L4OK"
+
+
 def active_sessions(stats, slot):
     row = stats.get(slot)
     if not row:
@@ -521,7 +527,7 @@ def wait_until_healthy(generation, digest, state, network, policy_source,
             slot = register_container(
                 meta, network, state, haproxy_container, default_state="drain"
             )
-            if slot and stats.get(slot, {}).get("status", "").upper().startswith("UP"):
+            if slot and server_check_passed(stats.get(slot, {})):
                 healthy.append(meta)
 
         if len(healthy) >= 2:
@@ -806,8 +812,9 @@ def main():
                     if item["_group"] == group
                     and item["_policy_hash"] == digest
                     and container_health(item)
-                    and stats.get(state["slots"].get(item["Id"], ""), {})
-                    .get("status", "").upper().startswith("UP")
+                    and server_check_passed(
+                        stats.get(state["slots"].get(item["Id"], ""), {})
+                    )
                 ]
                 targets = latest_created(targets)[-2:]
                 if len(targets) < 2:
