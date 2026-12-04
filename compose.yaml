@@ -10,15 +10,6 @@ services:
     networks:
       - proxy-backend
 
-  # Build this image explicitly; the allow-list monitor starts one container
-  # per Squid generation with a policy snapshot and HAProxy server slot.
-  squid-image:
-    image: squid-ha-squid:local
-    build: ./squid
-    profiles:
-      - build-only
-    entrypoint: ["/bin/true"]
-
   allowlist-monitor:
     build: ./monitor
     restart: unless-stopped
@@ -31,6 +22,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./policy:/etc/squid/policy:ro
+      - ./squid:/opt/squid-build-context:ro
       - allowlist-monitor-state:/var/lib/squid-ha
     depends_on:
       haproxy:
