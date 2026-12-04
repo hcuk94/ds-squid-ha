@@ -10,7 +10,7 @@ This remains a single-VM design and does not protect against host failure.
 
 1. Copy .env.example to .env and set PROXY_BIND_IP to the OVH host address OCI clients should use. Use the private/VPN-facing address where possible.
 2. Set ALLOWED_CLIENT_NETWORKS to the client CIDRs allowed to use the proxy. HAProxy enforces this because it receives client connections.
-3. Set SQUID_HOSTNAME, ALLOWED_PORTS, and SSL_PORTS in .env. Set `SQUID_DNS_SERVERS` to space-separated resolver IP addresses if generated Squid containers need specific DNS servers; leave it blank to use Docker's default.
+3. Set SQUID_HOSTNAME, ALLOWED_PORTS, and SSL_PORTS in .env. Set `SQUID_DNS_SERVERS` to space-separated resolver IP addresses if generated Squid containers need specific DNS servers; leave it blank to use Docker's default. After changing this setting, recreate the monitor; it will roll out a new generation with the new DNS configuration and let existing sessions drain.
 4. Add your current Squid dstdomain allow-list entries to policy/allowed.squid. It is intentionally empty, which denies all destinations.
 5. Restrict inbound TCP 3128 to those trusted client networks with the host firewall as well.
 
