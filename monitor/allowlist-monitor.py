@@ -243,7 +243,14 @@ def server_command(haproxy_container, slot, args):
 
 def require_runtime_success(response):
     value = response.strip()
-    if value and value.lower() != "done":
+    # HAProxy reports these informational responses for a successful address
+    # change, or when the requested address/state is already in effect.
+    if (
+        value
+        and value.lower() != "done"
+        and value.lower() != "nothing changed"
+        and not value.lower().startswith("ip changed from ")
+    ):
         raise RuntimeError(f"HAProxy rejected runtime command: {value}")
 
 
