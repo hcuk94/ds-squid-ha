@@ -31,6 +31,7 @@ HEALTH_COMMAND = (
 MANAGED_LABEL = "ds-squid-ha.managed"
 GENERATION_LABEL = "ds-squid-ha.generation"
 POLICY_HASH_LABEL = "ds-squid-ha.policy-hash"
+DNS_SERVERS_LABEL = "ds-squid-ha.dns-servers"
 
 
 def log(message):
@@ -144,6 +145,8 @@ def containers():
         meta = inspect_container(container_id)
         if meta is not None and is_squid(meta):
             meta["_policy_hash"] = policy_hash_for(meta)
+            labels = meta.get("Config", {}).get("Labels", {}) or {}
+            meta["_dns_servers"] = labels.get(DNS_SERVERS_LABEL, "")
             meta["_group"] = group_for(meta, meta["_policy_hash"])
             found.append(meta)
     return found
@@ -178,7 +181,7 @@ def active_pair(metas, state):
     return latest_created(members)[-2:]
 
 
-def discover_active_group(metas, desired_hash, state):
+def discover_active_group(metas, desired_hash, desired_dns_servers, state):
     existing = state["active_group"]
     if existing and any(
         item["_group"] == existing and item["_policy_hash"] == state["active_hash"]
@@ -190,13 +193,13 @@ def discover_active_group(metas, desired_hash, state):
     for item in metas:
         if not container_health(item) or not item["_policy_hash"]:
             continue
-        key = (item["_group"], item["_policy_hash"])
+        key = (item["_group"], item["_policy_hash"], item["_dns_servers"])
         groups.setdefault(key, []).append(item)
 
     choices = []
-    for (group, loaded_hash), members in groups.items():
+    for (group, loaded_hash, dns_servers), members in groups.items():
         newest = max(item.get("Created", "") for item in members)
-        choices.append((group, loaded_hash, len(members), newest))
+        choices.append((group, loaded_hash, dns_servers, len(members), newest))
 
     if not choices:
         state["active_group"] = ""
@@ -204,9 +207,14 @@ def discover_active_group(metas, desired_hash, state):
         save_state(state)
         return
 
-    current = [entry for entry in choices if entry[1] == desired_hash and entry[2] >= 2]
+    current = [
+        entry for entry in choices
+        if entry[1] == desired_hash and entry[2] == desired_dns_servers and entry[3] >= 2
+    ]
     pool = current or choices
-    group, loaded_hash, _, _ = max(pool, key=lambda entry: (entry[2], entry[3]))
+    group, loaded_hash, dns_servers, _, _ = max(
+        pool, key=lambda entry: (entry[3], entry[4])
+    )
     state["active_group"] = group
     state["active_hash"] = loaded_hash
     save_state(state)
@@ -430,6 +438,7 @@ def start_squid(network, policy_source, generation, digest):
         "--label", f"{MANAGED_LABEL}=true",
         "--label", f"{GENERATION_LABEL}={generation}",
         "--label", f"{POLICY_HASH_LABEL}={digest}",
+        "--label", f"{DNS_SERVERS_LABEL}={','.join(os.getenv('SQUID_DNS_SERVERS', '').split())}",
         "--mount", f"type=bind,source={policy_source},target=/etc/squid/policy,readonly",
         "--health-cmd", HEALTH_COMMAND,
         "--health-interval", "2s",
@@ -439,11 +448,11 @@ def start_squid(network, policy_source, generation, digest):
         "-e", f"SQUID_HOSTNAME={os.environ['SQUID_HOSTNAME']}",
         "-e", f"ALLOWED_PORTS={os.environ['ALLOWED_PORTS']}",
         "-e", f"SSL_PORTS={os.environ['SSL_PORTS']}",
-        SQUID_IMAGE,
     ]
     dns_servers = os.getenv("SQUID_DNS_SERVERS", "").split()
     for dns_server in dns_servers:
         args.extend(["--dns", dns_server])
+    args.append(SQUID_IMAGE)
 
     result = docker(*args, timeout=60)
     container_id = result.stdout.strip()
@@ -509,7 +518,7 @@ def make_capacity(metas, needed, state, pending_group, haproxy_container, stats)
     return metas
 
 
-def wait_until_healthy(generation, digest, state, network, policy_source,
+def wait_until_healthy(generation, digest, dns_servers, state, network, policy_source,
                        haproxy_container):
     next_log = 0
     while True:
@@ -522,6 +531,7 @@ def wait_until_healthy(generation, digest, state, network, policy_source,
             item for item in metas
             if item["_group"] == generation
             and item["_policy_hash"] == digest
+            and item["_dns_servers"] == dns_servers
             and container_health(item)
         ]
         candidates = latest_created(candidates)[-2:]
@@ -579,14 +589,29 @@ def wait_until_healthy(generation, digest, state, network, policy_source,
         time.sleep(POLL_INTERVAL)
 
 
-def choose_candidate_group(metas, digest, state, aggressive):
-    if not aggressive and state["pending_hash"] == digest and state["pending_group"]:
+def choose_candidate_group(metas, digest, dns_servers, state, aggressive):
+    pending_matches = any(
+        item["_group"] == state["pending_group"]
+        and item["_policy_hash"] == digest
+        and item["_dns_servers"] == dns_servers
+        for item in metas
+    )
+    if (
+        not aggressive
+        and state["pending_hash"] == digest
+        and state["pending_group"]
+        and pending_matches
+    ):
         return state["pending_group"]
 
     if not aggressive:
         groups = {}
         for item in metas:
-            if item["_policy_hash"] != digest or not container_health(item):
+            if (
+                item["_policy_hash"] != digest
+                or item["_dns_servers"] != dns_servers
+                or not container_health(item)
+            ):
                 continue
             if item["_group"] == state["active_group"]:
                 continue
@@ -744,7 +769,8 @@ def main():
             metas = containers()
             prune_slots(metas, state, haproxy_container)
             digest = policy_hash()
-            discover_active_group(metas, digest, state)
+            dns_servers = ",".join(os.getenv("SQUID_DNS_SERVERS", "").split())
+            discover_active_group(metas, digest, dns_servers, state)
 
             if haproxy_container != last_haproxy_id or uptime < last_haproxy_uptime:
                 rehydrate(haproxy_container, state, metas, network)
@@ -771,6 +797,7 @@ def main():
             needs_rollout = (
                 state["active_hash"] != digest
                 or len(active) < 2
+                or any(item["_dns_servers"] != dns_servers for item in active)
                 or aggressive_requested()
             )
             if (
@@ -782,7 +809,7 @@ def main():
 
             if needs_rollout:
                 aggressive = aggressive_requested()
-                group = choose_candidate_group(metas, digest, state, aggressive)
+                group = choose_candidate_group(metas, digest, dns_servers, state, aggressive)
                 if state["pending_group"] != group or state["pending_hash"] != digest:
                     state["pending_group"] = group
                     state["pending_hash"] = digest
@@ -792,7 +819,7 @@ def main():
                     + (" (aggressive request)" if aggressive else "")
                 )
                 targets = wait_until_healthy(
-                    group, digest, state, network, policy_source, haproxy_container
+                    group, digest, dns_servers, state, network, policy_source, haproxy_container
                 )
                 if targets is None:
                     state["pending_group"] = ""
@@ -815,6 +842,7 @@ def main():
                     item for item in metas
                     if item["_group"] == group
                     and item["_policy_hash"] == digest
+                    and item["_dns_servers"] == dns_servers
                     and container_health(item)
                     and server_check_passed(
                         stats.get(state["slots"].get(item["Id"], ""), {})
