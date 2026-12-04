@@ -7,6 +7,9 @@ set -eu
 # Snapshot the allow-list that this Squid process will load. The monitor compares
 # the current policy file with this per-container snapshot.
 mkdir -p /run/squid
+# A forced container stop can leave this runtime PID file behind. Each container
+# runs one Squid process, so clear it before starting the replacement process.
+rm -f /run/squid.pid
 cp /etc/squid/policy/allowed.squid /run/squid/allowed.squid.tmp
 mv /run/squid/allowed.squid.tmp /run/squid/allowed.squid
 chmod 0644 /run/squid/allowed.squid
