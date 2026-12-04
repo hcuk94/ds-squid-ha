@@ -17,7 +17,7 @@ This remains a single-VM design and does not protect against host failure.
 Build the Squid image once, then start the stack:
 
 ```bash
-docker compose build squid-image
+docker compose --profile build-only build squid-image
 docker compose up -d --build haproxy allowlist-monitor
 ```
 
@@ -31,7 +31,7 @@ Build the image and update HAProxy and the monitor:
 
 ```bash
 docker compose stop allowlist-monitor
-docker compose build squid-image
+docker compose --profile build-only build squid-image
 docker compose up -d --build haproxy allowlist-monitor
 ```
 
@@ -41,14 +41,14 @@ On this first migration, do not use `--remove-orphans`: the monitor can discover
 
 Each Squid container snapshots policy/allowed.squid at startup and records the loaded SHA-256 digest inside the container. The monitor compares this digest with the current file.
 
-For each new policy digest, the monitor:
+For each new policy digest, the previous active pair continues serving requests under its current policy while the candidate pair starts. The monitor then:
 
 1. Starts two containers with that exact policy snapshot.
 2. Registers them in HAProxy's preallocated server slots and waits for Squid health checks.
 3. Drains the prior active pair from new assignments, then enables the new pair.
 4. Keeps older Squid containers until their HAProxy connection count reaches zero, then removes them.
 
-The cutover drains the old pair before enabling the new pair, so a new connection can be briefly refused during the state switch. Existing sessions remain attached to their old Squid container.
+The cutover drains the old pair before enabling the new pair, so a new connection can be briefly refused during the state switch. Until the candidate pair is healthy, new requests continue to use the previous policy. Existing CONNECT sessions remain attached to their old Squid container.
 
 If the stack reaches ten Squid containers before another pair can be started, the monitor removes the oldest non-active containers to free slots. Those sessions are forcibly terminated. It logs the container and the active-session count before removal. The current active pair is preserved during normal capacity cleanup.
 
