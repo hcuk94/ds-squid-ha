@@ -22,12 +22,6 @@ frontend squid_frontend
 backend squid_pool
     balance roundrobin
     option tcp-check
-    server squid-a squid-a:3128 check inter 1s fall 1 rise 2 resolvers docker init-addr libc,none
-    server squid-b squid-b:3128 check inter 1s fall 1 rise 2 resolvers docker init-addr libc,none
-
-resolvers docker
-    nameserver dockerdns 127.0.0.11:53
-    resolve_retries 3
-    timeout resolve 1s
-    timeout retry 1s
-    hold valid 10s
+    # The monitor assigns container IPs to these runtime slots. Ten slots match
+    # the hard limit of ten managed Squid containers.
+    server-template squid 1-10 127.0.0.1:3128 disabled check inter 1s fall 1 rise 2
