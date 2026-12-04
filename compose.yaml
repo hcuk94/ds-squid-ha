@@ -18,6 +18,7 @@ services:
       SQUID_HOSTNAME: ${SQUID_HOSTNAME:?Set SQUID_HOSTNAME in .env}
       ALLOWED_PORTS: ${ALLOWED_PORTS:?Set ALLOWED_PORTS in .env}
       SSL_PORTS: ${SSL_PORTS:?Set SSL_PORTS in .env}
+      SQUID_DNS_SERVERS: ${SQUID_DNS_SERVERS:-}
       SQUID_IMAGE: squid-ha-squid:local
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
