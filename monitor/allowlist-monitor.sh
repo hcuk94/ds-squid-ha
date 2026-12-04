@@ -166,7 +166,7 @@ reconcile_service() {
       sleep "${POLL_INTERVAL}"
       continue
     fi
-    if ! docker restart "${id}" >/dev/null; then
+    if ! docker restart --time 45 "${id}" >/dev/null; then
       echo "Could not restart ${service}; will retry" >&2
       sleep "${POLL_INTERVAL}"
       continue
