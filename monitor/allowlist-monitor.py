@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import io
+import ipaddress
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PROJECT = os.getenv("COMPOSE_PROJECT_NAME", "squid-ha")
 POLICY_FILE = Path("/etc/squid/policy/allowed.squid")
@@ -28,6 +30,7 @@ HEALTH_COMMAND = (
     "--write-out '%{http_code}' --proxy http://127.0.0.1:3128 "
     "http://127.0.0.1/ | grep -Eq '^[1-5][0-9]{2}$'"
 )
+PROBE_URL = os.getenv("SQUID_HEALTH_PROBE_URL", "").strip()
 MANAGED_LABEL = "ds-squid-ha.managed"
 GENERATION_LABEL = "ds-squid-ha.generation"
 POLICY_HASH_LABEL = "ds-squid-ha.policy-hash"
@@ -160,6 +163,41 @@ def container_health(meta):
     return health in (None, "healthy")
 
 
+def validate_probe_url(url):
+    if not url:
+        return
+    parsed = urlsplit(url)
+    hostname = parsed.hostname
+    if (parsed.scheme not in ("http", "https") or not hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.fragment):
+        raise RuntimeError("SQUID_HEALTH_PROBE_URL must be an HTTP(S) URL without credentials or fragments")
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        if re.fullmatch(r"[0-9.]+", hostname):
+            raise RuntimeError("SQUID_HEALTH_PROBE_URL must use a DNS hostname")
+    else:
+        raise RuntimeError("SQUID_HEALTH_PROBE_URL must use a DNS hostname")
+
+
+def candidate_probe_passed(meta):
+    """Verify actual proxy forwarding, including name resolution, before admission."""
+    if not PROBE_URL:
+        return True
+    try:
+        result = docker(
+            "exec", meta["Id"], "curl", "--disable", "--silent", "--show-error",
+            "--max-time", "5", "--output", "/dev/null", "--write-out", "%{http_code}",
+            "--proxy", "http://127.0.0.1:3128", "--noproxy", "",
+            "--header", "Cache-Control: no-cache", "--url", PROBE_URL,
+            check=False, timeout=8,
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0 and bool(re.fullmatch(r"2[0-9]{2}", result.stdout.strip()))
+
+
 def latest_created(metas):
     return sorted(metas, key=lambda item: item.get("Created", ""))
 
@@ -198,6 +236,11 @@ def discover_active_group(metas, desired_hash, desired_dns_servers, state):
 
     choices = []
     for (group, loaded_hash, dns_servers), members in groups.items():
+        if PROBE_URL:
+            # Recovery/adoption must not bypass the candidate admission gate.
+            members = latest_created(members)[-2:]
+            if len(members) < 2 or not all(candidate_probe_passed(item) for item in members):
+                continue
         newest = max(item.get("Created", "") for item in members)
         choices.append((group, loaded_hash, dns_servers, len(members), newest))
 
@@ -541,7 +584,8 @@ def wait_until_healthy(generation, digest, dns_servers, state, network, policy_s
             slot = register_container(
                 meta, network, state, haproxy_container, default_state="drain"
             )
-            if slot and server_check_passed(stats.get(slot, {})):
+            if (slot and server_check_passed(stats.get(slot, {}))
+                    and candidate_probe_passed(meta)):
                 healthy.append(meta)
 
         if len(healthy) >= 2:
@@ -583,7 +627,8 @@ def wait_until_healthy(generation, digest, dns_servers, state, network, policy_s
         if time.monotonic() >= next_log:
             log(
                 f"Waiting for candidate generation {generation} to become healthy "
-                f"({len(healthy)}/2 ready)"
+                f"({len(healthy)}/2 ready; "
+                f"end-to-end probe {'enabled' if PROBE_URL else 'disabled'})"
             )
             next_log = time.monotonic() + 30
         time.sleep(POLL_INTERVAL)
@@ -741,6 +786,7 @@ def build_squid_image():
 
 
 def main():
+    validate_probe_url(PROBE_URL)
     if POLL_INTERVAL < 1:
         raise RuntimeError("ALLOWLIST_MONITOR_INTERVAL_SECONDS must be positive")
     for name in ("SQUID_HOSTNAME", "ALLOWED_PORTS", "SSL_PORTS"):
@@ -847,10 +893,15 @@ def main():
                     and server_check_passed(
                         stats.get(state["slots"].get(item["Id"], ""), {})
                     )
+                    and candidate_probe_passed(item)
                 ]
                 targets = latest_created(targets)[-2:]
                 if len(targets) < 2:
                     log("Candidate pair changed before cutover; retrying")
+                    continue
+
+                if policy_hash() != digest:
+                    log("Policy changed during final probe; leaving candidate drained")
                     continue
 
                 old_group = state["active_group"]
