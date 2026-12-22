@@ -31,6 +31,8 @@ HEALTH_COMMAND = (
     "http://127.0.0.1/ | grep -Eq '^[1-5][0-9]{2}$'"
 )
 PROBE_URL = os.getenv("SQUID_HEALTH_PROBE_URL", "").strip()
+PROBE_HASH = hashlib.sha256(PROBE_URL.encode()).hexdigest() if PROBE_URL else ""
+PROBE_HASH_LABEL = "ds-squid-ha.health-probe-hash"
 MANAGED_LABEL = "ds-squid-ha.managed"
 GENERATION_LABEL = "ds-squid-ha.generation"
 POLICY_HASH_LABEL = "ds-squid-ha.policy-hash"
@@ -150,6 +152,7 @@ def containers():
             meta["_policy_hash"] = policy_hash_for(meta)
             labels = meta.get("Config", {}).get("Labels", {}) or {}
             meta["_dns_servers"] = labels.get(DNS_SERVERS_LABEL, "")
+            meta["_probe_hash"] = labels.get(PROBE_HASH_LABEL, "")
             meta["_group"] = group_for(meta, meta["_policy_hash"])
             found.append(meta)
     return found
@@ -481,6 +484,7 @@ def start_squid(network, policy_source, generation, digest):
         "--label", f"{MANAGED_LABEL}=true",
         "--label", f"{GENERATION_LABEL}={generation}",
         "--label", f"{POLICY_HASH_LABEL}={digest}",
+        "--label", f"{PROBE_HASH_LABEL}={PROBE_HASH}",
         "--label", f"{DNS_SERVERS_LABEL}={','.join(os.getenv('SQUID_DNS_SERVERS', '').split())}",
         "--mount", f"type=bind,source={policy_source},target=/etc/squid/policy,readonly",
         "--health-cmd", HEALTH_COMMAND,
@@ -575,6 +579,7 @@ def wait_until_healthy(generation, digest, dns_servers, state, network, policy_s
             if item["_group"] == generation
             and item["_policy_hash"] == digest
             and item["_dns_servers"] == dns_servers
+            and item.get("_probe_hash", "") == PROBE_HASH
             and container_health(item)
         ]
         candidates = latest_created(candidates)[-2:]
@@ -639,6 +644,7 @@ def choose_candidate_group(metas, digest, dns_servers, state, aggressive):
         item["_group"] == state["pending_group"]
         and item["_policy_hash"] == digest
         and item["_dns_servers"] == dns_servers
+        and item.get("_probe_hash", "") == PROBE_HASH
         for item in metas
     )
     if (
@@ -655,6 +661,7 @@ def choose_candidate_group(metas, digest, dns_servers, state, aggressive):
             if (
                 item["_policy_hash"] != digest
                 or item["_dns_servers"] != dns_servers
+                or item.get("_probe_hash", "") != PROBE_HASH
                 or not container_health(item)
             ):
                 continue
@@ -844,6 +851,7 @@ def main():
                 state["active_hash"] != digest
                 or len(active) < 2
                 or any(item["_dns_servers"] != dns_servers for item in active)
+                or any(item.get("_probe_hash", "") != PROBE_HASH for item in active)
                 or aggressive_requested()
             )
             if (
@@ -889,6 +897,7 @@ def main():
                     if item["_group"] == group
                     and item["_policy_hash"] == digest
                     and item["_dns_servers"] == dns_servers
+                    and item.get("_probe_hash", "") == PROBE_HASH
                     and container_health(item)
                     and server_check_passed(
                         stats.get(state["slots"].get(item["Id"], ""), {})
