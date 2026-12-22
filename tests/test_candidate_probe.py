@@ -77,6 +77,19 @@ class ProbeTests(unittest.TestCase):
             self.assertEqual(monitor.wait_until_healthy("new", "digest", "", {}, "net", "policy", "haproxy"), candidates)
             self.assertEqual(probe.call_count, 2)
 
+    def test_probe_change_does_not_reuse_old_generation(self):
+        candidates = [
+            {"Id": name, "_group": "old-pending", "_policy_hash": "digest",
+             "_dns_servers": "", "_probe_hash": "", "State": {"Running": True}}
+            for name in ("one", "two")
+        ]
+        state = {"active_group": "old", "pending_group": "old-pending", "pending_hash": "digest"}
+        with patch.object(monitor, "PROBE_HASH", "new-probe-hash"):
+            self.assertNotEqual(
+                monitor.choose_candidate_group(candidates, "digest", "", state, False),
+                "old-pending",
+            )
+
     def test_recovery_cannot_adopt_failed_candidates(self):
         candidates = [
             {"Id": name, "_group": "new", "_policy_hash": "digest",
