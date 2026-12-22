@@ -11,8 +11,9 @@ This remains a single-VM design and does not protect against host failure.
 1. Copy .env.example to .env and set PROXY_BIND_IP to the OVH host address OCI clients should use. Use the private/VPN-facing address where possible.
 2. Set ALLOWED_CLIENT_NETWORKS to the client CIDRs allowed to use the proxy. HAProxy enforces this because it receives client connections.
 3. Set SQUID_HOSTNAME, ALLOWED_PORTS, and SSL_PORTS in .env. Set `SQUID_DNS_SERVERS` to space-separated resolver IP addresses if generated Squid containers need specific DNS servers; leave it blank to use Docker's default. After changing this setting, recreate the monitor; it will roll out a new generation with the new DNS configuration and let existing sessions drain.
-4. Add your current Squid dstdomain allow-list entries to policy/allowed.squid. It is intentionally empty, which denies all destinations.
-5. Restrict inbound TCP 3128 to those trusted client networks with the host firewall as well.
+4. Optionally set `SQUID_HEALTH_PROBE_URL` to an HTTP(S) endpoint on a DNS hostname you control and already permit in the allow-list. Use a stable, unauthenticated endpoint returning HTTP 2xx directly (HTTPS recommended); do not include credentials. Recreate the monitor after changing the setting. Leave it blank for legacy local/TCP checks only.
+5. Add your current Squid dstdomain allow-list entries to policy/allowed.squid. It is intentionally empty, which denies all destinations.
+6. Restrict inbound TCP 3128 to those trusted client networks with the host firewall as well.
 
 Start the stack:
 
@@ -42,7 +43,7 @@ Each Squid container snapshots policy/allowed.squid at startup and records the l
 For each new policy digest, the previous active pair continues serving requests under its current policy while the candidate pair starts. The monitor then:
 
 1. Starts two containers with that exact policy snapshot.
-2. Registers them in HAProxy's preallocated server slots and waits for Squid health checks.
+2. Registers them in HAProxy's preallocated server slots and waits for Squid health checks. If `SQUID_HEALTH_PROBE_URL` is set, each candidate must also forward a request through its own proxy and return 2xx, including a repeat immediately before cutover. DNS, ACL, TLS, network, timeout, redirect, and non-2xx failures prevent cutover; the prior pair remains active. No allow-list rules are added automatically.
 3. Drains the prior active pair from new assignments, then enables the new pair.
 4. Keeps older Squid containers until their HAProxy connection count reaches zero, then removes them.
 
@@ -61,6 +62,8 @@ docker compose logs -f allowlist-monitor
 docker compose exec -T haproxy sh -c 'printf "show stat\\n" | socat - UNIX-CONNECT:/tmp/haproxy-admin.sock'
 docker ps --filter label=ds-squid-ha.managed=true
 ```
+
+The optional end-to-end admission probe does not alter active-container health or HAProxy traffic balancing. It is used during generation rollout and recovery/adoption. Existing generations are not replaced just by setting the URL; use the next allow-list change or `./scripts/reload-allowlist.sh --aggressive` if intentional replacement is needed (aggressive mode interrupts older sessions after cutover).
 
 HAProxy health checks are TCP checks: they verify that Squid accepts connections. They do not verify that a particular destination is allowed by the ACL. Existing CONNECT sessions continue through their old policy while their container drains, unless the ten-container limit or aggressive mode terminates them. Use an immediate forced cleanup only when that interruption is acceptable.
 
