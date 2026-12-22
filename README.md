@@ -63,7 +63,7 @@ docker compose exec -T haproxy sh -c 'printf "show stat\\n" | socat - UNIX-CONNE
 docker ps --filter label=ds-squid-ha.managed=true
 ```
 
-The optional end-to-end admission probe does not alter active-container health or HAProxy traffic balancing. It is used during generation rollout and recovery/adoption. Existing generations are not replaced just by setting the URL; use the next allow-list change or `./scripts/reload-allowlist.sh --aggressive` if intentional replacement is needed (aggressive mode interrupts older sessions after cutover).
+The optional end-to-end admission probe does not alter active-container health or HAProxy traffic balancing. It is used during generation rollout and recovery/adoption. Changing the probe URL triggers a new generation after recreating the monitor, with normal graceful draining (no aggressive reload needed).
 
 HAProxy health checks are TCP checks: they verify that Squid accepts connections. They do not verify that a particular destination is allowed by the ACL. Existing CONNECT sessions continue through their old policy while their container drains, unless the ten-container limit or aggressive mode terminates them. Use an immediate forced cleanup only when that interruption is acceptable.
 
